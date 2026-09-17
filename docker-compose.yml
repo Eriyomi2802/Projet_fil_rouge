@@ -1,0 +1,216 @@
+# ============================================================
+# Projet Fil Rouge - Détection d'anomalies financières
+# Helene Cakposse - MSc Data Engineering ECE Paris 2026
+# ============================================================
+# Démarrage : docker-compose up -d
+# Arrêt     : docker-compose down
+# Logs      : docker-compose logs -f [nom_service]
+# ============================================================
+
+services:
+
+  # ----------------------------------------------------------
+  # PostgreSQL + TimescaleDB
+  # Stockage des données financières transactionnelles
+  # ----------------------------------------------------------
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    container_name: fil_rouge_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-filrouge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-filrouge_pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-financial_anomalies}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.0"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-filrouge}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # MongoDB
+  # Stockage des logs de pipeline et métadonnées des modèles
+  # ----------------------------------------------------------
+  mongodb:
+    image: mongo:7
+    container_name: fil_rouge_mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-filrouge}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-filrouge_pwd}
+      MONGO_INITDB_DATABASE: pipeline_logs
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "0.5"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 10s
+      start_period: 15s
+      retries: 5
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # Python - Environnement d'exécution des scripts
+  # ETL, entraînement des modèles, connecteur Odoo
+  # ----------------------------------------------------------
+  python:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    container_name: fil_rouge_python
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-filrouge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-filrouge_pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-financial_anomalies}
+      MONGO_HOST: mongodb
+      MONGO_PORT: 27017
+      MONGO_USER: ${MONGO_USER:-filrouge}
+      MONGO_PASSWORD: ${MONGO_PASSWORD:-filrouge_pwd}
+    volumes:
+      - ./scripts:/app/scripts
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./dags:/app/dags
+      - ./models:/app/models
+      - ./.env:/app/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.0"
+    command: tail -f /dev/null
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # Scheduler - Synchronisation automatique quotidienne d'Odoo
+  # Recollecte + retraite la source "odoo" chaque jour à
+  # heure fixe (ODOO_SYNC_TIME, 02h00 par défaut), pour que
+  # /overdue reflète toujours l'état réel des factures Symphonia
+  # sans relancement manuel.
+  # ----------------------------------------------------------
+  odoo_scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    container_name: fil_rouge_scheduler
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-filrouge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-filrouge_pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-financial_anomalies}
+      MONGO_HOST: mongodb
+      MONGO_PORT: 27017
+      MONGO_USER: ${MONGO_USER:-filrouge}
+      MONGO_PASSWORD: ${MONGO_PASSWORD:-filrouge_pwd}
+      ODOO_SYNC_TIME: ${ODOO_SYNC_TIME:-02:00}
+      ODOO_SYNC_ON_STARTUP: ${ODOO_SYNC_ON_STARTUP:-false}
+    volumes:
+      - ./scripts:/app/scripts
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./.env:/app/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "0.5"
+    command: python scripts/scheduler.py
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # API FastAPI - Exposition des prédictions et anomalies
+  # Accessible sur http://localhost:8000
+  # Documentation Swagger : http://localhost:8000/docs
+  # ----------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: fil_rouge_api
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-filrouge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-filrouge_pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-financial_anomalies}
+      MONGO_HOST: mongodb
+      MONGO_PORT: 27017
+      MONGO_USER: ${MONGO_USER:-filrouge}
+      MONGO_PASSWORD: ${MONGO_PASSWORD:-filrouge_pwd}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./scripts:/app/scripts
+      - ./models:/app/models
+      - ./.env:/app/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.0"
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # Dashboard Streamlit - Restitution visuelle
+  # Accessible sur http://localhost:8501
+  # Consomme exclusivement l'API (jamais la base directement)
+  # ----------------------------------------------------------
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    container_name: fil_rouge_dashboard
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./scripts:/app/scripts
+      - ./.env:/app/.env
+    depends_on:
+      - api
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "0.5"
+    command: streamlit run scripts/dashboard.py --server.port=8501 --server.address=0.0.0.0
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  mongodb_data:

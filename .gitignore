@@ -1,0 +1,35 @@
+# Secrets — ne jamais commiter
+.env
+*.key
+*.pem
+
+# Données brutes — trop volumineuses pour Git
+data/raw/
+data/processed/
+*.csv
+*.parquet
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+
+# Docker
+.docker/
+
+# Modèles entraînés — à exclure si trop lourds
+models/*.pkl
+models/*.h5
+models/*.json
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.DS_Store

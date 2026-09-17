@@ -1,0 +1,57 @@
+name: CI
+
+# Se déclenche à chaque push et pull request sur main.
+# Deux jobs indépendants : les tests unitaires d'abord, puis (seulement
+# s'ils passent) la vérification que les images Docker se construisent
+# toujours correctement.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    name: Tests unitaires (pytest)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupération du code
+        uses: actions/checkout@v4
+
+      - name: Configuration Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache des dépendances pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Installation des dépendances
+        run: pip install -r requirements.txt
+
+      - name: Tests unitaires (sans base de données)
+        # Les tests marqués "integration" ont besoin d'un vrai PostgreSQL
+        # peuplé par le pipeline ETL — hors périmètre de cette CI, ils
+        # restent réservés à une exécution locale (voir tests/README ou
+        # pytest.ini). Ceux-ci (46 tests) n'ont besoin de rien d'autre
+        # que les artefacts modèles déjà versionnés dans models/.
+        run: pytest -m "not integration" -v
+
+  docker-build:
+    name: Build des images Docker
+    runs-on: ubuntu-latest
+    needs: tests  # inutile de construire les images si les tests échouent déjà
+
+    steps:
+      - name: Récupération du code
+        uses: actions/checkout@v4
+
+      - name: Construction de toutes les images du docker-compose
+        run: docker compose build
