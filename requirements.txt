@@ -4,7 +4,7 @@
 # Base de données
 psycopg2-binary==2.9.9
 sqlalchemy==2.0.25
-pymongo==4.6.1
+pymongo==4.18.3
 
 # ETL & manipulation des données
 pandas==2.1.4
@@ -12,7 +12,7 @@ numpy==1.26.3
 pyarrow==14.0.2      # Format Parquet pour l'archivage
 
 # Machine Learning — Détection d'anomalies
-scikit-learn==1.4.0
+scikit-learn==1.5.0
 xgboost==2.0.3
 tensorflow==2.15.0   # Pour l'Autoencoder
 shap==0.44.0         # Explicabilité des modèles (MiFID II)
@@ -21,7 +21,7 @@ imbalanced-learn==0.11.0  # SMOTE pour le déséquilibre de classes
 # API
 fastapi==0.109.0
 uvicorn==0.27.0
-python-jose[cryptography]==3.3.0  # JWT
+python-jose[cryptography]==3.5.0  # JWT
 python-multipart==0.0.9           # Requis par OAuth2PasswordRequestForm (POST /token)
 pydantic==2.5.3
 
@@ -34,18 +34,18 @@ seaborn==0.13.1
 # odoorpc==0.9.0
 
 # Utilitaires
-python-dotenv==1.0.0   # Lecture du fichier .env
+python-dotenv==1.2.2   # Lecture du fichier .env
 loguru==0.7.2          # Logs structurés
-tqdm==4.66.1           # Barres de progression
+tqdm==4.66.3           # Barres de progression
 
 # Tests
-pytest==8.0.0
+pytest==9.0.3
 httpx==0.26.0           # Requis par fastapi.testclient.TestClient
 
 # Automatisation
 schedule==1.2.1          # Planification de la synchronisation Odoo quotidienne
 
 # Dashboard
-streamlit==1.31.0
-requests==2.31.0
+streamlit==1.54.0
+requests==2.33.0
 plotly==5.18.0
