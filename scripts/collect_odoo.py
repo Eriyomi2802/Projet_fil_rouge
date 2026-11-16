@@ -1,23 +1,23 @@
 """
 collect_odoo.py
 ================
-Collecte et anonymisation des données Odoo de Symphonia.
+Collecte et pseudonymisation des données Odoo de Symphonia.
 
 Sources collectées :
     - account.move (factures, avec statut de paiement)
     - project.project (projets)
 
-ANONYMISATION OBLIGATOIRE (RGPD) :
-    Toutes les données nominatives sont anonymisées EN MÉMOIRE,
+PSEUDONYMISATION OBLIGATOIRE (RGPD) :
+    Toutes les données nominatives sont pseudonymisées EN MÉMOIRE,
     avant tout stockage en base. Aucune donnée brute sensible
     ne touche PostgreSQL.
 
-    Méthode : hash MD5 déterministe tronqué à 8 caractères.
+    Méthode : HMAC-SHA256 déterministe avec clé secrète (PSEUDO_SALT), tronqué à 10 caractères.
     Le même nom donnera toujours le même code, ce qui permet
     de détecter des patterns (ex. un même client dans plusieurs
     factures) sans jamais exposer son identité.
 
-    Données anonymisées :
+    Données pseudonymisées :
         - Nom du client/partenaire → CLIENT_XXXXXXXX
         - Nom du projet            → PROJET_XXXXXXXX
 
@@ -36,12 +36,13 @@ Usage :
     python scripts/collect_odoo.py
     python scripts/collect_odoo.py --force   (purge et recharge)
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 
 import os
 import sys
 import json
+import hmac
 import hashlib
 import xmlrpc.client
 import pandas as pd
@@ -55,7 +56,7 @@ load_dotenv()
 # ============================================================
 # Configuration
 # ============================================================
-ODOO_URL      = os.getenv("ODOO_URL", "https://erp.symphonia.tech")
+ODOO_URL      = os.getenv("ODOO_URL", "")
 ODOO_EMAIL    = os.getenv("ODOO_EMAIL", "")
 ODOO_PASSWORD = os.getenv("ODOO_PASSWORD", "")
 ODOO_DB       = os.getenv("ODOO_DB", "")
@@ -110,17 +111,36 @@ def connect_odoo():
 
 
 # ============================================================
-# Anonymisation
+# Pseudonymisation
 # ============================================================
-def anonymize(value: str, prefix: str) -> str:
+def pseudonymize(value: str, prefix: str, key: bytes = None) -> str:
     """
-    Hash déterministe : le même nom donnera toujours le même code.
-    Permet de détecter des patterns sans exposer les identités.
+    Pseudonymisation déterministe par HMAC-SHA256 avec une clé secrète.
+
+    Le même nom donne toujours le même code (on peut donc détecter des
+    patterns par client) mais, sans la clé PSEUDO_SALT, il est impossible
+    de retrouver un nom en testant une liste de candidats, ce qui était
+    possible avec un simple hash MD5 sans clé.
+
+    Il s'agit de pseudonymisation au sens du RGPD (la table de
+    correspondance reste réalisable par qui détient la clé), pas
+    d'anonymisation.
     """
     if not value or str(value).strip() in ("", "False", "None"):
         return f"{prefix}_INCONNU"
-    h = hashlib.md5(str(value).strip().lower().encode()).hexdigest()[:8].upper()
-    return f"{prefix}_{h}"
+    key = key if key is not None else _pseudo_key()
+    digest = hmac.new(key, str(value).strip().lower().encode(), hashlib.sha256).hexdigest()
+    return f"{prefix}_{digest[:10].upper()}"
+
+
+def _pseudo_key() -> bytes:
+    salt = os.getenv("PSEUDO_SALT", "")
+    if not salt:
+        raise RuntimeError(
+            "PSEUDO_SALT manquant dans .env : cette clé secrète est obligatoire "
+            "pour pseudonymiser les données Odoo (ex. `openssl rand -hex 32`)."
+        )
+    return salt.encode()
 
 
 # ============================================================
@@ -154,14 +174,14 @@ def delete_source(engine, source: str):
 # ============================================================
 def collect_invoices(models, db_name: str, uid: int) -> pd.DataFrame:
     """
-    Collecte les factures depuis Odoo et les anonymise immédiatement.
+    Collecte les factures depuis Odoo et les pseudonymise immédiatement.
 
     Champs collectés :
         - name             : référence interne de la facture (non sensible)
         - invoice_date     : date de facturation
         - amount_total     : montant TTC
         - payment_state    : statut de paiement → stocké dans raw_data
-        - partner_id       : nom du client → ANONYMISÉ
+        - partner_id       : nom du client → PSEUDONYMISÉ
         - move_type        : type (out_invoice=vente, in_invoice=achat)
         - invoice_date_due : date d'échéance → stockée dans raw_data
         - state            : état de la facture (posted = confirmée)
@@ -186,9 +206,9 @@ def collect_invoices(models, db_name: str, uid: int) -> pd.DataFrame:
 
     rows = []
     for r in records:
-        # Anonymisation du client
+        # Pseudonymisation du client
         partner_name = r["partner_id"][1] if r["partner_id"] else ""
-        sender_code = anonymize(partner_name, "CLIENT")
+        sender_code = pseudonymize(partner_name, "CLIENT")
 
         # Type de transaction
         move_type = r.get("move_type", "")
@@ -221,7 +241,7 @@ def collect_invoices(models, db_name: str, uid: int) -> pd.DataFrame:
         })
 
     df = pd.DataFrame(rows)
-    logger.success(f"{len(df)} factures anonymisées et prêtes pour l'insertion")
+    logger.success(f"{len(df)} factures pseudonymisées et prêtes pour l'insertion")
     return df
 
 
@@ -255,14 +275,14 @@ def collect_projects(models, db_name: str, uid: int) -> pd.DataFrame:
     for r in records:
         partner_name = r["partner_id"][1] if r.get("partner_id") else ""
         rows.append({
-            "projet_code": anonymize(r.get("name", ""), "PROJET"),
-            "client_code": anonymize(partner_name, "CLIENT"),
+            "projet_code": pseudonymize(r.get("name", ""), "PROJET"),
+            "client_code": pseudonymize(partner_name, "CLIENT"),
             "date_debut": r.get("date_start") or None,
             "date_fin": r.get("date") or None,
         })
 
     df = pd.DataFrame(rows)
-    logger.success(f"{len(df)} projets anonymisés")
+    logger.success(f"{len(df)} projets pseudonymisés")
     return df
 
 
@@ -332,7 +352,7 @@ def main():
     # Résumé projets
     if not projects_df.empty:
         logger.info("Projets collectés (non insérés dans raw_transactions) :")
-        logger.info(f"  {len(projects_df)} projets anonymisés")
+        logger.info(f"  {len(projects_df)} projets pseudonymisés")
         logger.info(f"  Codes projets : {projects_df['projet_code'].tolist()}")
 
     # Vérification finale
