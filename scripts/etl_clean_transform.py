@@ -27,7 +27,7 @@ Features spécifiques Odoo (extraites de raw_data JSON) :
     - days_overdue   : nombre de jours de retard (0 si à jour, positif si en retard)
     - is_overdue     : booléen — True si la facture est en retard de paiement
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 
 import os

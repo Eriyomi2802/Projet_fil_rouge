@@ -33,7 +33,7 @@ MODÈLES SAUVEGARDÉS :
 Usage :
     python scripts/train_xgboost.py
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 
 import os
@@ -52,7 +52,8 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import (
     f1_score, roc_auc_score, confusion_matrix,
-    classification_report, precision_score, recall_score
+    classification_report, precision_score, recall_score,
+    average_precision_score
 )
 
 load_dotenv()
@@ -193,12 +194,14 @@ def evaluate(model, scaler, df, feature_cols: list, dataset_name: str,
         "recall": round(recall_score(y_true, predictions, zero_division=0), 4),
         "f1_score": round(f1_score(y_true, predictions, zero_division=0), 4),
         "auc_roc": round(roc_auc_score(y_true, probabilities), 4),
+        "pr_auc": round(average_precision_score(y_true, probabilities), 4),
     }
 
     cm = confusion_matrix(y_true, predictions)
     logger.info(f"--- Résultats sur {dataset_name} ---")
     logger.info(f"F1-score : {metrics['f1_score']}")
     logger.info(f"AUC-ROC  : {metrics['auc_roc']}")
+    logger.info(f"PR-AUC   : {metrics['pr_auc']}")
     logger.info(f"Precision: {metrics['precision']}  |  Recall: {metrics['recall']}")
     logger.info(f"Matrice de confusion :\n{cm}")
     logger.info(classification_report(y_true, predictions, target_names=["Normal", "Fraude"]))
@@ -370,12 +373,19 @@ def main():
     logger.info("=" * 60)
     logger.success("RÉSUMÉ FINAL")
     logger.info("=" * 60)
-    logger.info(f"[Test interne 20%]  Credit Card Fraud : F1={metrics_test_internal['f1_score']} | AUC-ROC={metrics_test_internal['auc_roc']}")
-    logger.info(f"[Test robustesse]   IEEE-CIS           : F1={metrics_ieee['f1_score']} | AUC-ROC={metrics_ieee['auc_roc']}")
+    logger.info(f"[Test interne 20%] Credit Card Fraud : F1={metrics_test_internal['f1_score']} | "
+                f"Recall={metrics_test_internal['recall']} | Precision={metrics_test_internal['precision']} | "
+                f"AUC-ROC={metrics_test_internal['auc_roc']} | PR-AUC={metrics_test_internal['pr_auc']}")
+    logger.info(f"[Test robustesse]  IEEE-CIS          : F1={metrics_ieee['f1_score']} | "
+                f"Recall={metrics_ieee['recall']} | Precision={metrics_ieee['precision']} | "
+                f"AUC-ROC={metrics_ieee['auc_roc']} | PR-AUC={metrics_ieee['pr_auc']}")
     logger.info("=" * 60)
     logger.info("COMPARAISON AVEC ISOLATION FOREST :")
-    logger.info("  Isolation Forest (non supervisé) : F1=0.1842 | AUC-ROC=0.9456")
-    logger.info(f"  XGBoost (supervisé)              : F1={metrics_test_internal['f1_score']} | AUC-ROC={metrics_test_internal['auc_roc']}")
+    logger.info("  (même jeu de test 20 % stratifié, random_state=42)")
+    logger.info("  Isolation Forest (non supervisé) : F1=0.2029 | Recall=0.2143 | AUC-ROC=0.9516 | PR-AUC=0.0992")
+    logger.info(f"  XGBoost (supervisé)              : F1={metrics_test_internal['f1_score']} | "
+                f"Recall={metrics_test_internal['recall']} | AUC-ROC={metrics_test_internal['auc_roc']} | "
+                f"PR-AUC={metrics_test_internal['pr_auc']}")
     logger.info("=" * 60)
     logger.info("Artefacts disponibles dans models/ :")
     logger.info(f"  {MODEL_OUTPUT_PATH}          (33 features)")

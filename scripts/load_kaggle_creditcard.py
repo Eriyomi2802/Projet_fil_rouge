@@ -16,7 +16,7 @@ Usage :
     python scripts/load_kaggle_creditcard.py
     python scripts/load_kaggle_creditcard.py --force
 
-Helene Cakposse - MSc Data Engineering ECE Paris 2026
+Hélène Cakposse - MSc Data Engineering ECE Paris 2026
 """
 
 import os

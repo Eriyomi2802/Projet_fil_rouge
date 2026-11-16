@@ -4,26 +4,22 @@ dashboard.py
 Dashboard Streamlit — restitution visuelle du système de détection
 d'anomalies financières.
 
-Consomme uniquement l'API FastAPI (jamais la base de données directement) :
-c'est exactement le rôle prévu pour lui dans le schéma d'architecture —
-"Restitution", en aval de l'API.
-
-Direction visuelle : poste de surveillance financière — fond sombre,
-chiffres en monospace comme un instrument de mesure, un seul accent
-(ambre) réservé aux signaux de risque, un accent calme (sarcelle) pour
-les états normaux/confirmés. Volontairement distinct des couleurs
-Symphonia (navy/or) utilisées sur les slides — un choix d'identité propre
-à cet outil.
+Direction visuelle : alignée sur l'identité du PPT de soutenance — fond
+clair, navy/or Symphonia, logo réel. Consomme exclusivement l'API
+(jamais la base de données directement), conformément au rôle qui lui
+est assigné dans le schéma d'architecture.
 
 Usage :
     streamlit run scripts/dashboard.py
-    (lancé automatiquement par le service "dashboard" du docker-compose,
-    accessible sur http://localhost:8501)
 
 Helene Cakposse — MSc Data Engineering ECE Paris 2026
 """
+import base64
 import os
 from datetime import datetime
+from zoneinfo import ZoneInfo
+
+PARIS_TZ = ZoneInfo("Europe/Paris")
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -36,55 +32,78 @@ load_dotenv()
 API_URL = os.getenv("API_URL", "http://api:8000")
 
 st.set_page_config(
-    page_title="Surveillance financière — Symphonia",
-    page_icon="◈",
+    page_title="Symphonia — Détection de fraude",
+    page_icon="◆",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ============================================================
-# Palette & typographie
+# Palette & typographie — alignées sur le PPT de soutenance
 # ============================================================
-INK = "#0B0E14"        # fond
-SURFACE = "#131822"    # cartes / panneaux
-BORDER = "#242B38"     # filets
-TEXT = "#E8EAED"       # texte principal
-MUTED = "#7C8494"      # texte secondaire
-AMBER = "#E8A33D"      # signal — risque, anomalie
-TEAL = "#4FD1C5"       # signal — normal, confirmé
-RED = "#E5484D"        # signal — critique (retards les plus graves)
+BG = "#FFFFFF"
+SURFACE = "#F7F6F2"
+BORDER = "#D8D8E0"
+NAVY = "#1A1947"
+MUTED = "#5A5A5A"
+GOLD = "#C9A84C"
+TEAL = "#2EA89A"
+RED = "#D94F4F"
 
 CHART_TEMPLATE = go.layout.Template(
     layout=go.Layout(
-        paper_bgcolor=SURFACE,
+        paper_bgcolor=BG,
         plot_bgcolor=SURFACE,
-        font=dict(family="Inter, sans-serif", color=TEXT, size=13),
-        colorway=[AMBER, TEAL, MUTED],
+        font=dict(family="Inter, sans-serif", color=NAVY, size=13),
+        colorway=[GOLD, TEAL, MUTED],
         xaxis=dict(gridcolor=BORDER, zerolinecolor=BORDER, linecolor=BORDER),
         yaxis=dict(gridcolor=BORDER, zerolinecolor=BORDER, linecolor=BORDER),
         margin=dict(l=10, r=10, t=40, b=10),
     )
 )
 
+# Logo Symphonia (le même fichier que le PPT), encodé en ligne
+_LOGO_PATH_CANDIDATES = ["assets/symphonia_logo.jpeg", "scripts/assets/symphonia_logo.jpeg"]
+_logo_b64 = None
+for _p in _LOGO_PATH_CANDIDATES:
+    if os.path.exists(_p):
+        with open(_p, "rb") as _f:
+            _logo_b64 = base64.b64encode(_f.read()).decode()
+        break
+
 # ============================================================
 # CSS
 # ============================================================
 st.markdown(f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 
 html, body, [class*="css"] {{
     font-family: 'Inter', sans-serif;
+    color: {NAVY};
 }}
 
-h1, h2, h3, h4 {{
-    font-family: 'Space Grotesk', sans-serif !important;
+h1, h2, h3, h4, h5 {{
+    font-family: 'EB Garamond', serif !important;
     font-weight: 600 !important;
-    letter-spacing: -0.01em;
+    color: {NAVY} !important;
+}}
+
+p, span, label, [data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"] {{
+    color: {NAVY};
+}}
+[data-testid="stCaptionContainer"] {{
+    color: {MUTED} !important;
+}}
+[data-testid="stAlert"] {{
+    color: {NAVY} !important;
+}}
+[data-testid="stAlert"] p {{
+    color: {NAVY} !important;
 }}
 
 [data-testid="stAppViewContainer"] {{
-    background-color: {INK};
+    background-color: {BG};
 }}
 [data-testid="stHeader"] {{
     background-color: transparent;
@@ -95,128 +114,136 @@ h1, h2, h3, h4 {{
     border-right: 1px solid {BORDER};
 }}
 [data-testid="stSidebar"] * {{
-    color: {TEXT};
+    color: {NAVY};
 }}
 
 .hq-header {{
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid {BORDER};
-    padding-bottom: 18px;
-    margin-bottom: 28px;
+    border-bottom: 2px solid {GOLD};
+    padding-bottom: 14px;
+    margin-bottom: 24px;
 }}
-.hq-header .hq-status {{
-    font-family: 'JetBrains Mono', monospace;
+.hq-brand {{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}}
+.hq-brand img {{ height: 34px; }}
+.hq-brand-text {{
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    color: {NAVY};
+    letter-spacing: 0.03em;
+}}
+.hq-brand-text b {{ color: {GOLD}; }}
+.hq-status {{
+    font-family: 'Inter', sans-serif;
     font-size: 12.5px;
+    font-weight: 600;
     color: {TEAL};
-    letter-spacing: 0.02em;
 }}
-.hq-header .hq-status.hq-down {{ color: {RED}; }}
-.hq-header .hq-dot {{
+.hq-status.hq-down {{ color: {RED}; }}
+.hq-dot {{
     display: inline-block;
     width: 7px; height: 7px;
     border-radius: 50%;
     background: currentColor;
-    margin-right: 7px;
+    margin-right: 6px;
 }}
-.hq-header .hq-time {{
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12.5px;
+.hq-time {{
+    font-family: 'Inter', sans-serif;
+    font-size: 12px;
     color: {MUTED};
 }}
 .hq-title {{
-    font-family: 'Space Grotesk', sans-serif;
-    font-size: 28px;
+    font-family: 'EB Garamond', serif;
+    font-size: 30px;
     font-weight: 600;
-    color: {TEXT};
-    margin: 6px 0 2px 0;
+    color: {NAVY};
+    margin: 4px 0 2px 0;
 }}
 .hq-subtitle {{
     font-family: 'Inter', sans-serif;
-    font-size: 14.5px;
+    font-size: 14px;
     color: {MUTED};
-    margin-bottom: 4px;
 }}
 
 .hq-stat {{
     background: {SURFACE};
     border: 1px solid {BORDER};
-    border-left: 3px solid var(--tone, {MUTED});
+    border-left: 3px solid var(--tone, {GOLD});
     border-radius: 4px;
-    padding: 16px 18px;
+    padding: 14px 16px;
 }}
 .hq-stat .hq-stat-value {{
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 30px;
-    font-weight: 600;
-    color: {TEXT};
+    font-family: 'Inter', sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    color: {NAVY};
     line-height: 1.1;
 }}
 .hq-stat .hq-stat-label {{
     font-family: 'Inter', sans-serif;
-    font-size: 12.5px;
+    font-size: 12px;
     color: {MUTED};
-    margin-top: 6px;
+    margin-top: 4px;
 }}
 
 .hq-card {{
     background: {SURFACE};
     border: 1px solid {BORDER};
     border-radius: 4px;
-    padding: 20px 22px;
+    padding: 18px 20px;
 }}
+.hq-card h5 {{ margin-top: 0; color: {NAVY}; }}
 
 .hq-error {{
     background: {SURFACE};
-    border: 1px solid #4A2530;
+    border: 1px solid #E8C4C4;
     border-left: 3px solid {RED};
     border-radius: 4px;
-    padding: 16px 18px;
+    padding: 14px 16px;
     font-family: 'Inter', sans-serif;
-    color: {TEXT};
+    color: {NAVY};
 }}
-.hq-error .hq-error-title {{
-    color: {RED};
-    font-weight: 600;
-    margin-bottom: 4px;
-}}
+.hq-error .hq-error-title {{ color: {RED}; font-weight: 600; margin-bottom: 4px; }}
 
 .stTabs [data-baseweb="tab-list"] {{
-    gap: 28px;
+    gap: 26px;
     border-bottom: 1px solid {BORDER};
 }}
 .stTabs [data-baseweb="tab"] {{
     font-family: 'Inter', sans-serif;
     font-weight: 500;
-    font-size: 14.5px;
+    font-size: 14px;
     color: {MUTED};
     background-color: transparent;
-    padding: 0 0 12px 0;
+    padding: 0 0 10px 0;
 }}
 .stTabs [aria-selected="true"] {{
-    color: {TEXT} !important;
-    border-bottom: 2px solid {AMBER} !important;
+    color: {NAVY} !important;
+    border-bottom: 2px solid {GOLD} !important;
 }}
 
 .stButton button {{
     font-family: 'Inter', sans-serif;
-    font-weight: 500;
-    background-color: {AMBER};
-    color: {INK};
+    font-weight: 600;
+    background-color: {GOLD};
+    color: {BG};
     border: none;
     border-radius: 4px;
 }}
 .stButton button:hover {{
-    background-color: #F2B25A;
-    color: {INK};
+    background-color: #D9BC6E;
+    color: {BG};
 }}
 
 [data-testid="stTextInput"] input, [data-testid="stNumberInput"] input {{
-    font-family: 'JetBrains Mono', monospace;
-    background-color: {INK};
+    background-color: {BG};
     border: 1px solid {BORDER};
-    color: {TEXT};
+    color: {NAVY};
 }}
 
 hr {{ border-color: {BORDER}; }}
@@ -225,7 +252,6 @@ hr {{ border-color: {BORDER}; }}
 
 
 def stat_block(label: str, value: str, tone: str = MUTED):
-    """Bloc statistique en HTML custom (plus de contrôle que st.metric)."""
     st.markdown(f"""
     <div class="hq-stat" style="--tone: {tone};">
         <div class="hq-stat-value">{value}</div>
@@ -237,6 +263,15 @@ def stat_block(label: str, value: str, tone: str = MUTED):
 def themed_chart(fig: go.Figure) -> go.Figure:
     fig.update_layout(template=CHART_TEMPLATE)
     return fig
+
+
+def show_api_error(title: str, detail: str):
+    st.markdown(f"""
+    <div class="hq-error">
+        <div class="hq-error-title">{title}</div>
+        <div>{detail}</div>
+    </div>
+    """, unsafe_allow_html=True)
 
 
 # ============================================================
@@ -265,9 +300,6 @@ def login(username: str, password: str) -> bool:
 
 
 def api_get(path: str, params: dict = None):
-    """Retourne le JSON de la réponse, ou None si l'appel échoue (l'erreur est
-    affichée à l'endroit de l'appel, sans bloquer le reste de la page — un
-    échec sur un onglet ne doit pas empêcher les autres de s'afficher)."""
     headers = {"Authorization": f"Bearer {st.session_state.token}"}
     try:
         response = requests.get(f"{API_URL}{path}", headers=headers, params=params, timeout=10)
@@ -286,7 +318,6 @@ def api_get(path: str, params: dict = None):
 
 
 def api_post(path: str, payload: dict):
-    """Même logique que api_get : None en cas d'échec plutôt qu'un arrêt global."""
     headers = {"Authorization": f"Bearer {st.session_state.token}"}
     try:
         response = requests.post(f"{API_URL}{path}", headers=headers, json=payload, timeout=10)
@@ -304,22 +335,19 @@ def api_post(path: str, payload: dict):
     return response.json()
 
 
-def show_api_error(title: str, detail: str):
-    st.markdown(f"""
-    <div class="hq-error">
-        <div class="hq-error-title">{title}</div>
-        <div>{detail}</div>
-    </div>
-    """, unsafe_allow_html=True)
-
-
 with st.sidebar:
-    st.markdown("""
-    <div style="font-family:'Space Grotesk',sans-serif; font-size:19px; font-weight:600; letter-spacing:-0.01em;">
-        ◈ Symphonia
+    if _logo_b64:
+        st.markdown(f"""
+        <div style="text-align:center; margin-bottom:8px;">
+            <img src="data:image/jpeg;base64,{_logo_b64}" style="height:44px;">
+        </div>
+        """, unsafe_allow_html=True)
+    st.markdown(f"""
+    <div style="font-family:'EB Garamond',serif; font-size:19px; font-weight:600; text-align:center; color:{NAVY};">
+        Symphonia
     </div>
-    <div style="font-family:'Inter',sans-serif; font-size:12.5px; color:#7C8494; margin-bottom:22px;">
-        Surveillance financière
+    <div style="font-family:'Inter',sans-serif; font-size:12px; color:{MUTED}; text-align:center; margin-bottom:20px;">
+        Détection de fraude & d'anomalies
     </div>
     """, unsafe_allow_html=True)
 
@@ -330,7 +358,7 @@ with st.sidebar:
             if login(username, password):
                 st.rerun()
     else:
-        st.markdown(f'<span style="color:{TEAL}; font-family:JetBrains Mono, monospace; font-size:12.5px;">● session active</span>', unsafe_allow_html=True)
+        st.markdown(f'<span style="color:{TEAL}; font-family:Inter, sans-serif; font-size:12.5px; font-weight:600;">● session active</span>', unsafe_allow_html=True)
         st.write("")
         if st.button("Se déconnecter", use_container_width=True):
             st.session_state.token = None
@@ -339,16 +367,16 @@ with st.sidebar:
 if st.session_state.token is None:
     st.markdown("""
     <div class="hq-title">Détection de fraude et d'anomalies financières</div>
-    <div class="hq-subtitle">Connecte-toi dans la barre latérale pour accéder au poste de surveillance.</div>
+    <div class="hq-subtitle">Connecte-toi dans la barre latérale pour accéder au tableau de bord.</div>
     """, unsafe_allow_html=True)
     st.stop()
 
 # ============================================================
-# Bandeau d'en-tête
+# En-tête
 # ============================================================
 try:
     health = api_get("/health")
-    is_healthy = health.get("status") == "healthy"
+    is_healthy = bool(health) and health.get("status") == "healthy"
 except Exception:
     is_healthy = False
     health = {}
@@ -356,52 +384,88 @@ except Exception:
 status_class = "" if is_healthy else "hq-down"
 status_text = "SYSTÈME OPÉRATIONNEL" if is_healthy else "SYSTÈME INDISPONIBLE"
 
+logo_html = f'<img src="data:image/jpeg;base64,{_logo_b64}">' if _logo_b64 else ""
 st.markdown(f"""
 <div class="hq-header">
-    <div>
-        <span class="hq-status {status_class}"><span class="hq-dot"></span>{status_text}</span>
-        <div class="hq-title">Détection de fraude et d'anomalies financières</div>
-        <div class="hq-subtitle">Application au contexte du cabinet de conseil IT Symphonia</div>
+    <div class="hq-brand">
+        {logo_html}
+        <div class="hq-brand-text">SYMPHONIA <b>CONSULTING</b></div>
     </div>
-    <div class="hq-time">{datetime.now().strftime('%d/%m/%Y · %H:%M')}</div>
+    <div style="text-align:right;">
+        <span class="hq-status {status_class}"><span class="hq-dot"></span>{status_text}</span>
+        <div class="hq-time">{datetime.now(PARIS_TZ).strftime('%d/%m/%Y · %H:%M')}</div>
+    </div>
 </div>
+<div class="hq-title">Détection de fraude et d'anomalies financières</div>
+<div class="hq-subtitle">Application au contexte du cabinet de conseil IT Symphonia</div>
+<div style="height:18px;"></div>
 """, unsafe_allow_html=True)
 
-tab_overview, tab_anomalies, tab_overdue, tab_predict, tab_experiment = st.tabs(
-    ["Vue d'ensemble", "Anomalies détectées", "Factures en retard", "Tester une transaction", "🧪 Expérimentation"]
+tab_overview, tab_anomalies, tab_overdue, tab_predict, tab_experiment, tab_history = st.tabs(
+    ["📊 Vue d'ensemble", "🔍 Anomalies détectées", "🧾 Factures en retard", "⚡ Tester une transaction",
+     "🧠 Expérimentation", "🕒 Historique"]
 )
 
 # ------------------------------------------------------------
 # Onglet 1 — Vue d'ensemble
 # ------------------------------------------------------------
 with tab_overview:
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     with c1:
         stat_block("MODÈLES CHARGÉS", str(len(health.get("models_loaded", []))), TEAL)
+    manquants = health.get("models_missing", [])
     with c2:
-        manquants = health.get("models_missing", [])
-        stat_block("ARTEFACTS MANQUANTS", str(len(manquants)), AMBER if manquants else TEAL)
+        stat_block("ARTEFACTS MANQUANTS", str(len(manquants)), GOLD if manquants else TEAL)
+
+    anomalies_creditcard = api_get("/anomalies", params={"source": "kaggle_creditcard", "limit": 500})
+    anomalies_ieee = api_get("/anomalies", params={"source": "kaggle_ieee", "limit": 500})
+    overdue_overview = api_get("/overdue")
+
     with c3:
-        stat_block("STATUT API", "OK" if is_healthy else "HS", TEAL if is_healthy else RED)
+        stat_block("ANOMALIES (Credit Card)", str(len(anomalies_creditcard)) if anomalies_creditcard is not None else "—", GOLD)
+    with c4:
+        stat_block("FACTURES EN RETARD", str(len(overdue_overview)) if overdue_overview is not None else "—",
+                    GOLD if overdue_overview else TEAL)
 
     if manquants:
         st.warning(f"Artefacts manquants : {', '.join(manquants)}")
 
     st.write("")
-    st.markdown(f"""
-    <div class="hq-card">
-        <h5 style="margin-top:0;">Principe</h5>
-        <p>Automatiser la surveillance financière en connectant l'ERP (Odoo) à un
-        pipeline de traitement de données (ETL) qui alimente des modèles d'IA,
-        le tout exposé via une API consultable en temps réel.</p>
-        <p style="margin-bottom:0;">
-            <span style='color:{AMBER};'>●</span> <strong>Détection statistique</strong> (Isolation Forest, XGBoost) —
-            transactions qui s'écartent des patterns habituels<br>
-            <span style='color:{TEAL};'>●</span> <strong>Détection métier</strong> (règle explicite) —
-            factures en retard de paiement
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
+    col_left, col_right = st.columns(2)
+
+    with col_left:
+        st.markdown("##### Répartition des anomalies par source")
+        anomalies_all = []
+        if anomalies_creditcard:
+            anomalies_all.extend([{"source": "kaggle_creditcard", **r} for r in anomalies_creditcard])
+        if anomalies_ieee:
+            anomalies_all.extend([{"source": "kaggle_ieee", **r} for r in anomalies_ieee])
+        if anomalies_all:
+            df_src = pd.DataFrame(anomalies_all)
+            counts = df_src["source"].value_counts()
+            fig = go.Figure(go.Bar(
+                x=counts.index, y=counts.values, marker_color=[GOLD, TEAL][:len(counts)],
+            ))
+            fig.update_layout(height=280)
+            st.plotly_chart(themed_chart(fig), use_container_width=True)
+        else:
+            st.info("Aucune anomalie à afficher pour le moment.")
+
+    with col_right:
+        st.markdown("##### Principe")
+        st.markdown(f"""
+        <div class="hq-card">
+            <p>Automatiser la surveillance financière en connectant l'ERP (Odoo) à un
+            pipeline de traitement de données (ETL) qui alimente des modèles d'IA,
+            le tout exposé via une API consultable en temps réel.</p>
+            <p style="margin-bottom:0;">
+                <span style='color:{GOLD};'>●</span> <strong>Détection statistique</strong> —
+                transactions qui s'écartent des patterns habituels<br>
+                <span style='color:{TEAL};'>●</span> <strong>Détection métier</strong> —
+                factures en retard de paiement
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
 
 # ------------------------------------------------------------
 # Onglet 2 — Anomalies détectées (Kaggle)
@@ -413,27 +477,35 @@ with tab_anomalies:
     )
 
     col_source, col_conf, col_limit = st.columns(3)
-    source = col_source.selectbox("Source", ["kaggle_creditcard", "kaggle_ieee"])
+    source = col_source.selectbox("Source", ["kaggle_creditcard", "kaggle_ieee", "odoo"])
     min_confidence = col_conf.slider("Confiance minimale", 0.0, 1.0, 0.5, 0.05)
-    limit = col_limit.number_input("Résultats max", min_value=5, max_value=200, value=50)
+    limit = col_limit.number_input("Nombre de résultats max", min_value=5, max_value=200, value=50)
 
     anomalies = api_get("/anomalies", params={
         "source": source, "min_confidence": min_confidence, "limit": limit,
     })
 
     if anomalies is None:
-        pass  # l'erreur est déjà affichée par api_get
+        pass
     elif not anomalies:
         st.info("Aucune anomalie ne correspond à ces filtres.")
     else:
         df = pd.DataFrame(anomalies)
-        stat_block("ANOMALIES AFFICHÉES", str(len(df)), AMBER)
+        stat_block("ANOMALIES AFFICHÉES", str(len(df)), GOLD)
         st.write("")
 
-        fig = go.Figure(go.Histogram(
-            x=df["confidence_score"], nbinsx=20, marker_color=AMBER,
+        fig = go.Figure(go.Scatter(
+            x=df["amount"], y=df["confidence_score"], mode="markers",
+            marker=dict(size=9, color=df["confidence_score"], colorscale=[[0, TEAL], [1, GOLD]], showscale=True,
+                        line=dict(width=1, color=BORDER)),
+            text=df["transaction_id"],
+            hovertemplate="Transaction #%{text}<br>Montant : %{x:.2f}€<br>Confiance : %{y:.2f}<extra></extra>",
         ))
-        fig.update_layout(title="Répartition des scores de confiance", height=320)
+        fig.update_layout(
+            title="Montant vs score de confiance",
+            xaxis_title="Montant (€)", yaxis_title="Score de confiance",
+            height=380,
+        )
         st.plotly_chart(themed_chart(fig), use_container_width=True)
 
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -448,28 +520,32 @@ with tab_overdue:
     overdue = api_get("/overdue", params={"min_days": min_days})
 
     if overdue is None:
-        pass  # l'erreur est déjà affichée par api_get
+        pass
     elif not overdue:
         st.success("Aucune facture en retard pour ce filtre.")
     else:
         df = pd.DataFrame(overdue)
 
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            stat_block("FACTURES EN RETARD", str(len(df)), AMBER)
-        with c2:
-            stat_block("RETARD LE PLUS CRITIQUE", f"{df['days_overdue'].max()}j", RED)
-        with c3:
-            stat_block("MONTANT CONCERNÉ", f"{df['amount'].sum():,.0f} €", MUTED)
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            stat_block("FACTURES EN RETARD", str(len(df)), GOLD)
+        with col2:
+            stat_block("RETARD LE PLUS CRITIQUE", f"{df['days_overdue'].max()} jours", RED)
+        with col3:
+            stat_block("MONTANT TOTAL CONCERNÉ", f"{df['amount'].sum():,.0f} €", MUTED)
 
         st.write("")
         df_sorted = df.sort_values("days_overdue", ascending=True)
         fig = go.Figure(go.Bar(
             x=df_sorted["days_overdue"], y=df_sorted["transaction_id"].astype(str),
             orientation="h",
-            marker_color=[RED if d >= 200 else AMBER for d in df_sorted["days_overdue"]],
+            marker=dict(color=[RED if d >= 200 else GOLD for d in df_sorted["days_overdue"]]),
         ))
-        fig.update_layout(title="Jours de retard par facture", height=max(320, len(df) * 28))
+        fig.update_layout(
+            title="Jours de retard par facture",
+            xaxis_title="Jours de retard", yaxis_title="Facture",
+            height=350,
+        )
         st.plotly_chart(themed_chart(fig), use_container_width=True)
 
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -519,7 +595,7 @@ with tab_predict:
         with col_if:
             st.markdown("##### Isolation Forest")
             st.caption("Non supervisé — applicable aux données Odoo")
-            stat_block("ANOMALIE DÉTECTÉE", "Oui" if if_res["is_anomaly"] else "Non", AMBER if if_res["is_anomaly"] else TEAL)
+            stat_block("ANOMALIE DÉTECTÉE", "Oui" if if_res["is_anomaly"] else "Non", GOLD if if_res["is_anomaly"] else TEAL)
             st.write("")
             stat_block("SCORE DE CONFIANCE", f"{if_res['confidence_score']:.1%}", MUTED)
             st.caption(if_res["interpretation"])
@@ -527,7 +603,7 @@ with tab_predict:
         with col_xgb:
             st.markdown("##### XGBoost")
             st.caption("Supervisé — nécessite des labels (non applicable à Odoo)")
-            stat_block("FRAUDE DÉTECTÉE", "Oui" if xgb_res["is_fraud"] else "Non", AMBER if xgb_res["is_fraud"] else TEAL)
+            stat_block("FRAUDE DÉTECTÉE", "Oui" if xgb_res["is_fraud"] else "Non", GOLD if xgb_res["is_fraud"] else TEAL)
             st.write("")
             stat_block("PROBABILITÉ DE FRAUDE", f"{xgb_res['fraud_probability']:.1%}", MUTED)
             st.caption(xgb_res["interpretation"])
@@ -539,7 +615,7 @@ with tab_predict:
             st.caption(shap_explanation["summary"])
 
             shap_df = pd.DataFrame(shap_explanation["top_features"]).sort_values("contribution")
-            colors = [AMBER if d == "augmente le risque" else TEAL for d in shap_df["direction"]]
+            colors = [GOLD if d == "augmente le risque" else TEAL for d in shap_df["direction"]]
             fig = go.Figure(go.Bar(
                 x=shap_df["contribution"], y=shap_df["label"],
                 orientation="h", marker_color=colors,
@@ -551,13 +627,16 @@ with tab_predict:
 # Onglet 5 — Expérimentation : entraînement natif sur Odoo
 # ------------------------------------------------------------
 with tab_experiment:
-    st.markdown("""
-    <div class="hq-card" style="border-left: 3px solid #E8A33D;">
-        <strong>Expérimentation, pas une fonctionnalité de production.</strong><br>
-        Le modèle utilisé partout ailleurs dans ce dashboard (onglets Anomalies, Tester une
-        transaction) reste entraîné sur Kaggle Credit Card. Ici, un modèle jetable est entraîné
-        à la demande directement sur les factures Odoo, pour objectiver une question précise :
-        avec le volume de données actuel, qu'est-ce qu'un modèle natif détecte réellement ?
+    st.markdown(f"""
+    <div class="hq-card" style="border-left: 3px solid {GOLD};">
+        Le modèle de production (Isolation Forest, entraîné sur Kaggle Credit Card) a été appliqué
+        aux données Odoo : aucune anomalie détectée. Cette expérimentation teste l'alternative
+        directe : entraîner nativement sur les données Symphonia elles-mêmes, avec les mêmes
+        variables (montant, heure, jour, week-end, écart au montant habituel).<br><br>
+        Un modèle définit "normal" à partir des données sur lesquelles il est entraîné. Le modèle
+        de production s'appuie sur Kaggle, celui-ci s'appuie sur Odoo lui-même, d'où des résultats
+        différents.<br><br>
+        Résultat expérimental, distinct du modèle utilisé dans les autres onglets.
     </div>
     """, unsafe_allow_html=True)
     st.write("")
@@ -576,7 +655,7 @@ with tab_experiment:
                 with c1:
                     stat_block("FACTURES ANALYSÉES", str(result["n_invoices"]), MUTED)
                 with c2:
-                    stat_block("FACTURES SIGNALÉES", str(result["n_flagged"]), AMBER if result["n_flagged"] else TEAL)
+                    stat_block("FACTURES SIGNALÉES", str(result["n_flagged"]), GOLD if result["n_flagged"] else TEAL)
 
                 if result["flagged"]:
                     df_flagged = pd.DataFrame(result["flagged"])
@@ -597,3 +676,56 @@ with tab_experiment:
                 else:
                     st.success("Aucune facture signalée avec ce réglage.")
                 st.write("")
+
+# ------------------------------------------------------------
+# Onglet 6 — Historique
+# ------------------------------------------------------------
+with tab_history:
+    st.caption(
+        "Journal des synchronisations automatiques et évolution du nombre de factures en retard, "
+        "jour après jour."
+    )
+
+    st.markdown("##### Évolution des factures en retard")
+    overdue_history = api_get("/overdue-history")
+
+    if overdue_history is None:
+        pass
+    elif len(overdue_history) < 2:
+        st.info(
+            "Pas encore assez de points pour tracer une évolution. Un instantané est enregistré "
+            "automatiquement chaque nuit après la synchronisation Odoo — l'historique se construit "
+            "à partir de maintenant, il n'y a pas de reconstruction rétroactive des jours passés."
+        )
+        if overdue_history:
+            df_snap = pd.DataFrame(overdue_history)
+            st.dataframe(df_snap, use_container_width=True, hide_index=True)
+    else:
+        df_hist = pd.DataFrame(overdue_history)
+        fig = go.Figure(go.Scatter(
+            x=df_hist["date"], y=df_hist["n_overdue"], mode="lines+markers",
+            line=dict(color=GOLD, width=2), marker=dict(size=7),
+        ))
+        fig.update_layout(title="Nombre de factures en retard, par jour", height=320,
+                           xaxis_title="Date", yaxis_title="Factures en retard")
+        st.plotly_chart(themed_chart(fig), use_container_width=True)
+        st.dataframe(df_hist, use_container_width=True, hide_index=True)
+
+    st.write("")
+    st.markdown("##### Journal des synchronisations automatiques")
+    sync_history = api_get("/sync-history")
+
+    if sync_history is None:
+        pass
+    elif not sync_history:
+        st.info("Aucune synchronisation enregistrée pour le moment.")
+    else:
+        df_sync = pd.DataFrame(sync_history)
+        status_labels = {"succes": "✅ Succès", "echec_collecte": "❌ Échec collecte", "echec_etl": "⚠️ Échec ETL"}
+        df_sync["statut"] = df_sync["status"].map(status_labels).fillna(df_sync["status"])
+        st.dataframe(
+            df_sync[["created_at", "statut", "detail", "duration_seconds"]].rename(columns={
+                "created_at": "Horodatage", "detail": "Détail", "duration_seconds": "Durée (s)"
+            }),
+            use_container_width=True, hide_index=True,
+        )

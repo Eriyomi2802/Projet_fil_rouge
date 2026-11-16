@@ -1,5 +1,5 @@
 # Requirements — Projet Fil Rouge
-# Helene Cakposse — MSc Data Engineering ECE Paris 2026
+# Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 
 # Base de données
 psycopg2-binary==2.9.9

@@ -28,7 +28,7 @@ LOGIQUE :
 Usage :
     python scripts/score_odoo.py
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 
 import os

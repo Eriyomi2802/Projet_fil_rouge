@@ -25,12 +25,18 @@ MODÈLES SAUVEGARDÉS :
         qui ne disposent pas des colonnes V1-V28.
 
 Le label is_fraud n'est utilisé qu'APRÈS la prédiction, pour évaluer
-la performance du modèle (F1-score, AUC-ROC, matrice de confusion).
+la performance du modèle (F1-score, AUC-ROC, PR-AUC, matrice de confusion).
+
+ÉVALUATION :
+    Le modèle principal (33 features) est entraîné sur 80 % de Credit Card
+    et évalué sur les 20 % restants (split stratifié, random_state=42),
+    soit exactement le même découpage que train_xgboost.py, pour une
+    comparaison équitable entre les deux modèles.
 
 Usage :
     python scripts/train_isolation_forest.py
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 
 import os
@@ -46,9 +52,11 @@ from loguru import logger
 
 from sklearn.ensemble import IsolationForest
 from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import train_test_split
 from sklearn.metrics import (
     f1_score, roc_auc_score, confusion_matrix,
-    classification_report, precision_score, recall_score
+    classification_report, precision_score, recall_score,
+    average_precision_score
 )
 
 load_dotenv()
@@ -194,12 +202,14 @@ def evaluate(model, scaler, df: pd.DataFrame, feature_cols: list, dataset_name: 
         "recall": round(recall_score(y_true, predictions, zero_division=0), 4),
         "f1_score": round(f1_score(y_true, predictions, zero_division=0), 4),
         "auc_roc": round(roc_auc_score(y_true, anomaly_scores), 4),
+        "pr_auc": round(average_precision_score(y_true, anomaly_scores), 4),
     }
 
     cm = confusion_matrix(y_true, predictions)
     logger.info(f"--- Résultats sur {dataset_name} ---")
     logger.info(f"F1-score : {metrics['f1_score']}")
     logger.info(f"AUC-ROC  : {metrics['auc_roc']}")
+    logger.info(f"PR-AUC   : {metrics['pr_auc']}")
     logger.info(f"Precision: {metrics['precision']}  |  Recall: {metrics['recall']}")
     logger.info(f"Matrice de confusion :\n{cm}")
     logger.info(classification_report(y_true, predictions, target_names=["Normal", "Fraude"]))
@@ -286,15 +296,20 @@ def main():
     pca_cols = [c for c in train_df.columns if c.startswith("V")]
     train_features = common_features + pca_cols
 
-    X_train = prepare_features(train_df, train_features)
+    # --- Split train/test 80/20 stratifié (même découpage que XGBoost) ---
+    tr_df, te_df = train_test_split(
+        train_df, test_size=0.2, random_state=42, stratify=train_df["is_fraud"]
+    )
+    logger.info(f"Split : {len(tr_df):,} lignes train, {len(te_df):,} lignes test")
+
     scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
+    X_train_scaled = scaler.fit_transform(prepare_features(tr_df, train_features))
 
     model, train_duration = train_model(X_train_scaled)
 
-    # --- Évaluation sur Credit Card Fraud ---
+    # --- Évaluation sur le jeu de test (20 %) ---
     metrics_train, preds_train, scores_train, ids_train = evaluate(
-        model, scaler, train_df, train_features, "kaggle_creditcard (entraînement)"
+        model, scaler, te_df, train_features, "kaggle_creditcard (test 20%)"
     )
     store_predictions(engine, ids_train, preds_train, scores_train, "kaggle_creditcard")
 
@@ -339,7 +354,8 @@ def main():
             "model_common": MODEL_COMMON_OUTPUT_PATH,
             "scaler_common": SCALER_COMMON_OUTPUT_PATH,
         },
-        "metrics_train": metrics_train,
+        "evaluation": "split 80/20 stratifié, random_state=42",
+        "metrics_test_internal": metrics_train,
         "metrics_test_ieee": metrics_test,
     }
     db["model_runs"].insert_one(log_entry)
@@ -348,8 +364,12 @@ def main():
     logger.info("=" * 60)
     logger.success("RÉSUMÉ FINAL")
     logger.info("=" * 60)
-    logger.info(f"[Entraînement] Credit Card Fraud : F1={metrics_train['f1_score']} | AUC-ROC={metrics_train['auc_roc']}")
-    logger.info(f"[Test robustesse] IEEE-CIS        : F1={metrics_test['f1_score']} | AUC-ROC={metrics_test['auc_roc']}")
+    logger.info(f"[Test interne 20%] Credit Card Fraud : F1={metrics_train['f1_score']} | "
+                f"Recall={metrics_train['recall']} | Precision={metrics_train['precision']} | "
+                f"AUC-ROC={metrics_train['auc_roc']} | PR-AUC={metrics_train['pr_auc']}")
+    logger.info(f"[Test robustesse]  IEEE-CIS          : F1={metrics_test['f1_score']} | "
+                f"Recall={metrics_test['recall']} | Precision={metrics_test['precision']} | "
+                f"AUC-ROC={metrics_test['auc_roc']} | PR-AUC={metrics_test['pr_auc']}")
     logger.info("=" * 60)
     logger.info("Artefacts disponibles dans models/ :")
     logger.info(f"  {MODEL_OUTPUT_PATH}         (33 features, pour Credit Card)")

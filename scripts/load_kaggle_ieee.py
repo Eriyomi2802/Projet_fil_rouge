@@ -16,7 +16,7 @@ Usage :
     python scripts/load_kaggle_ieee.py
     python scripts/load_kaggle_ieee.py --force
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 
 import os

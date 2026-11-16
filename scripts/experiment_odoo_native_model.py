@@ -29,7 +29,7 @@ Deux réglages testés en parallèle, pour comparer :
 Usage :
     python scripts/experiment_odoo_native_model.py
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 import os
 
