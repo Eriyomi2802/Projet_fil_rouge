@@ -20,16 +20,21 @@ Authentification :
 
     Simplification assumée pour ce projet académique : un seul compte de
     service partagé (API_USERNAME / API_PASSWORD dans .env), pas de base
-    d'utilisateurs individuels ni de gestion de rôles — hors périmètre du
-    fil rouge, mais documenté comme limite plutôt que caché.
+    d'utilisateurs individuels. Le moindre privilège est appliqué côté base
+    de données : l'API n'utilise que le rôle PostgreSQL en lecture seule
+    (api_reader). Chaque requête est journalisée dans MongoDB (collection
+    api_requests), sans son contenu.
 
 Usage :
     uvicorn scripts.api.main:app --host 0.0.0.0 --port 8000 --reload
 
-Helene Cakposse — MSc Data Engineering ECE Paris 2026
+Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 """
 
+from functools import lru_cache
 import os
+import time
+import asyncio
 import joblib
 import numpy as np
 import shap
@@ -43,18 +48,29 @@ from jose import JWTError, jwt
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 from dotenv import load_dotenv
+from pymongo import MongoClient
 
 load_dotenv()
 
 # ============================================================
 # Configuration
 # ============================================================
+# L'API se connecte avec le rôle PostgreSQL en LECTURE SEULE (api_reader,
+# défini dans scripts/init_db.sql), jamais avec le propriétaire de la base :
+# principe du moindre privilège. Les écritures restent réservées à l'ETL.
 POSTGRES_URL = (
-    f"postgresql://{os.getenv('POSTGRES_USER', 'filrouge')}:"
-    f"{os.getenv('POSTGRES_PASSWORD', 'filrouge_pwd')}@"
+    f"postgresql://{os.getenv('POSTGRES_API_USER', 'api_reader')}:"
+    f"{os.getenv('POSTGRES_API_PASSWORD', 'api_reader_pwd')}@"
     f"{os.getenv('POSTGRES_HOST', 'localhost')}:"
     f"{os.getenv('POSTGRES_PORT', '5432')}/"
     f"{os.getenv('POSTGRES_DB', 'financial_anomalies')}"
+)
+
+MONGO_URL = (
+    f"mongodb://{os.getenv('MONGO_USER', 'filrouge')}:"
+    f"{os.getenv('MONGO_PASSWORD', 'filrouge_pwd')}@"
+    f"{os.getenv('MONGO_HOST', 'localhost')}:"
+    f"{os.getenv('MONGO_PORT', '27017')}/"
 )
 
 MODEL_IF_PATH   = "models/isolation_forest_common_v1.joblib"
@@ -81,7 +97,7 @@ FEATURE_LABELS_FR = {
 # valeur par défaut ne doit JAMAIS être utilisée telle quelle : définir un
 # vrai secret (ex. `openssl rand -hex 32`) dans .env avant tout déploiement,
 # même en démo.
-SECRET_KEY = os.getenv("SECRET_KEY", "changez-moi-avant-tout-usage-reel")
+SECRET_KEY = os.getenv("SECRET_KEY", "changez-moi-avant-tout-usage-reel")  # voir validate_security_config
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_MINUTES = int(os.getenv("JWT_EXPIRATION_MINUTES", "60"))
 
@@ -89,6 +105,35 @@ API_USERNAME = os.getenv("API_USERNAME", "symphonia")
 API_PASSWORD = os.getenv("API_PASSWORD", "changez-moi")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+# Environnement d'exécution : "development" (défaut) ou "production".
+API_ENV = os.getenv("API_ENV", "development").lower()
+DEFAULT_SECRET_KEY = "changez-moi-avant-tout-usage-reel"
+DEFAULT_API_PASSWORD = "changez-moi"
+
+# Origines autorisées pour les appels navigateur (CORS), séparées par des virgules.
+CORS_ORIGINS = [
+    o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:8501").split(",") if o.strip()
+]
+
+
+def validate_security_config(env: str, secret_key: str, api_password: str) -> None:
+    """Refuse de démarrer en production avec des secrets par défaut."""
+    if env != "production":
+        return
+    problems = []
+    if secret_key == DEFAULT_SECRET_KEY:
+        problems.append("SECRET_KEY a encore sa valeur par défaut")
+    if api_password == DEFAULT_API_PASSWORD:
+        problems.append("API_PASSWORD a encore sa valeur par défaut")
+    if problems:
+        raise RuntimeError(
+            "Configuration non sécurisée en production : " + " ; ".join(problems)
+            + ". Définir ces variables dans .env (ex. `openssl rand -hex 32`)."
+        )
+
+
+validate_security_config(API_ENV, SECRET_KEY, API_PASSWORD)
 
 # ============================================================
 # Initialisation de l'application
@@ -98,7 +143,7 @@ app = FastAPI(
     description=(
         "API pour la détection d'anomalies financières. "
         "Projet Fil Rouge — MSc Data Engineering ECE Paris 2026. "
-        "Auteure : Helene Cakposse."
+        "Auteure : Hélène Cakposse."
     ),
     version="1.0.0"
 )
@@ -106,11 +151,75 @@ app = FastAPI(
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+# ------------------------------------------------------------
+# Journalisation des requêtes (traçabilité : LCEN, MiFID II)
+# ------------------------------------------------------------
+# On enregistre QUI appelle QUOI et avec quel résultat, jamais le contenu
+# des requêtes ni des réponses (minimisation des données, RGPD).
+# L'écriture se fait en arrière-plan : elle n'ajoute aucune latence à la
+# réponse, et une panne de MongoDB ne fait jamais échouer l'API.
+_mongo_state = {"client": None, "down_until": 0.0}
+LOG_RETENTION_DAYS = int(os.getenv("LOG_RETENTION_DAYS", "365"))
+
+
+def _write_request_log(entry: dict) -> None:
+    now = time.time()
+    if now < _mongo_state["down_until"]:
+        return
+    try:
+        if _mongo_state["client"] is None:
+            from pymongo import MongoClient
+            url = (
+                f"mongodb://{os.getenv('MONGO_USER', 'filrouge')}:"
+                f"{os.getenv('MONGO_PASSWORD', 'filrouge_pwd')}@"
+                f"{os.getenv('MONGO_HOST', 'localhost')}:"
+                f"{os.getenv('MONGO_PORT', '27017')}/"
+            )
+            client = MongoClient(url, serverSelectionTimeoutMS=500)
+            # Conservation limitée : suppression automatique après LOG_RETENTION_DAYS
+            # (365 jours par défaut, durée de conservation des journaux d'accès, LCEN).
+            client["pipeline_logs"]["api_requests"].create_index(
+                "created_at", expireAfterSeconds=LOG_RETENTION_DAYS * 86400
+            )
+            _mongo_state["client"] = client
+        _mongo_state["client"]["pipeline_logs"]["api_requests"].insert_one(entry)
+    except Exception:
+        # MongoDB indisponible : on réessaiera dans 60 s, sans bloquer l'API.
+        _mongo_state["client"] = None
+        _mongo_state["down_until"] = now + 60
+
+
+def _username_from_header(auth_header: Optional[str]) -> Optional[str]:
+    if not auth_header or not auth_header.lower().startswith("bearer "):
+        return None
+    try:
+        return jwt.decode(auth_header[7:], SECRET_KEY, algorithms=[JWT_ALGORITHM]).get("sub")
+    except JWTError:
+        return None
+
+
+@app.middleware("http")
+async def log_requests(request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    entry = {
+        "method": request.method,
+        "path": request.url.path,
+        "status_code": response.status_code,
+        "duration_ms": round((time.perf_counter() - start) * 1000, 2),
+        "user": _username_from_header(request.headers.get("authorization")),
+        "client_ip": request.client.host if request.client else None,
+        "created_at": datetime.utcnow(),
+    }
+    asyncio.get_running_loop().run_in_executor(None, _write_request_log, entry)
+    return response
 
 # ============================================================
 # Chargement des modèles au démarrage
@@ -140,8 +249,12 @@ def load_models():
         print("Explainer SHAP chargé pour XGBoost")
 
 
+@lru_cache(maxsize=1)
 def get_engine():
-    return create_engine(POSTGRES_URL)
+    """Moteur SQLAlchemy unique, avec pool de connexions réutilisées.
+    Recréer un moteur à chaque requête rouvrait une connexion PostgreSQL
+    à chaque appel, ce qui coûtait plusieurs dizaines de millisecondes."""
+    return create_engine(POSTGRES_URL, pool_size=5, pool_pre_ping=True)
 
 
 # ============================================================
@@ -477,7 +590,7 @@ def get_anomalies(
             c.transaction_date::text,
             c.transaction_type,
             p.confidence as confidence_score,
-            p.created_at::text as detected_at
+            p.predicted_at::text as detected_at
         FROM predictions p
         JOIN clean_transactions c ON p.transaction_id = c.id
         WHERE p.prediction = TRUE
@@ -678,3 +791,72 @@ def experiment_odoo_native(current_user: str = Depends(get_current_user)):
         n_invoices_total=len(df),
         results=results,
     )
+
+
+# ============================================================
+# HISTORIQUE — journal de synchronisation et instantanés
+# ============================================================
+# Ces deux endpoints exposent des collections MongoDB déjà alimentées
+# par le scheduler (pipeline_logs.odoo_sync_runs, pipeline_logs.overdue_snapshots)
+# mais jamais consultables via l'API jusqu'ici.
+
+class SyncRun(BaseModel):
+    status: str
+    detail: str
+    duration_seconds: float
+    created_at: str
+
+
+class OverdueSnapshot(BaseModel):
+    date: str
+    n_overdue: int
+    max_days_overdue: int
+    total_amount: float
+
+
+@app.get("/sync-history", response_model=List[SyncRun], tags=["Historique"])
+def get_sync_history(limit: int = 20, current_user: str = Depends(get_current_user)):
+    """Journal des synchronisations Odoo automatiques (scheduler), les plus récentes d'abord."""
+    try:
+        client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=3000)
+        db = client["pipeline_logs"]
+        rows = list(db["odoo_sync_runs"].find().sort("created_at", -1).limit(limit))
+        client.close()
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB indisponible : {e}")
+
+    return [
+        SyncRun(
+            status=row.get("status", "inconnu"),
+            detail=row.get("detail", ""),
+            duration_seconds=row.get("duration_seconds", 0.0),
+            created_at=row["created_at"].isoformat() if row.get("created_at") else "",
+        )
+        for row in rows
+    ]
+
+
+@app.get("/overdue-history", response_model=List[OverdueSnapshot], tags=["Historique"])
+def get_overdue_history(limit: int = 90, current_user: str = Depends(get_current_user)):
+    """
+    Instantanés quotidiens du nombre de factures en retard, du pire cas et
+    du montant total concerné. Un point par jour depuis la mise en place
+    de cet enregistrement — pas d'historique rétroactif avant cette date.
+    """
+    try:
+        client = MongoClient(MONGO_URL, serverSelectionTimeoutMS=3000)
+        db = client["pipeline_logs"]
+        rows = list(db["overdue_snapshots"].find().sort("date", 1).limit(limit))
+        client.close()
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB indisponible : {e}")
+
+    return [
+        OverdueSnapshot(
+            date=row["date"],
+            n_overdue=row.get("n_overdue", 0),
+            max_days_overdue=row.get("max_days_overdue", 0),
+            total_amount=row.get("total_amount", 0.0),
+        )
+        for row in rows
+    ]

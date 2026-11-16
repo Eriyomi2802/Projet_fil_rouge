@@ -1,6 +1,6 @@
 # ============================================================
 # Projet Fil Rouge - Détection d'anomalies financières
-# Helene Cakposse - MSc Data Engineering ECE Paris 2026
+# Hélène Cakposse - MSc Data Engineering ECE Paris 2026
 # ============================================================
 # Démarrage : docker-compose up -d
 # Arrêt     : docker-compose down
@@ -90,6 +90,8 @@ services:
       - ./logs:/app/logs
       - ./dags:/app/dags
       - ./models:/app/models
+      - ./tests:/app/tests
+      - ./pytest.ini:/app/pytest.ini
       - ./.env:/app/.env
     depends_on:
       postgres:
@@ -128,6 +130,7 @@ services:
       MONGO_PASSWORD: ${MONGO_PASSWORD:-filrouge_pwd}
       ODOO_SYNC_TIME: ${ODOO_SYNC_TIME:-02:00}
       ODOO_SYNC_ON_STARTUP: ${ODOO_SYNC_ON_STARTUP:-false}
+      ODOO_CATCHUP_HOURS: ${ODOO_CATCHUP_HOURS:-24}
     volumes:
       - ./scripts:/app/scripts
       - ./data:/app/data
@@ -157,6 +160,11 @@ services:
       dockerfile: Dockerfile.api
     container_name: fil_rouge_api
     environment:
+      # Rôle PostgreSQL en lecture seule (créé par scripts/init_db.sql)
+      POSTGRES_API_USER: ${POSTGRES_API_USER:-api_reader}
+      POSTGRES_API_PASSWORD: ${POSTGRES_API_PASSWORD:-api_reader_pwd}
+      API_ENV: ${API_ENV:-development}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-filrouge}
