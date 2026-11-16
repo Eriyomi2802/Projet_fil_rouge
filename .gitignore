@@ -1,9 +1,11 @@
-# Secrets — ne jamais commiter
+# Secrets : ne jamais commiter
 .env
+.env.*
+!.env.example
 *.key
 *.pem
 
-# Données brutes — trop volumineuses pour Git
+# Données brutes, trop volumineuses pour Git
 data/raw/
 data/processed/
 *.csv
@@ -16,11 +18,15 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
 
 # Docker
 .docker/
 
-# Modèles entraînés — à exclure si trop lourds
+# Modèles : les .joblib de référence sont versionnés, pas les autres formats
 models/*.pkl
 models/*.h5
 models/*.json
@@ -32,4 +38,4 @@ logs/
 # IDE
 .vscode/
 .idea/
-*.DS_Store
+.DS_Store
