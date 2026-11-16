@@ -1,132 +1,116 @@
-# Projet Fil Rouge — Détection d'anomalies financières
-**Helene Cakposse — MSc Data Engineering ECE Paris 2026**
+# Projet fil rouge : détection d'anomalies financières
 
-Système de détection de fraudes et d'anomalies sur données financières transactionnelles — application au contexte d'un cabinet de conseil IT.
+Hélène Cakposse, MSc Data Engineering, ECE Paris, 2026.
 
----
+Système de détection de fraudes et d'anomalies sur données financières transactionnelles, appliqué au contexte d'un cabinet de conseil IT (factures clients en retard, anomalies de facturation). Il combine un pipeline ETL, deux modèles (Isolation Forest non supervisé, XGBoost supervisé), une API sécurisée et un tableau de bord.
 
-## Structure du projet
+## Livrables
 
-```
-projet_fil_rouge/
-├── docker-compose.yml          # Orchestration des services
-├── Dockerfile.python           # Environnement ETL et modèles IA
-├── Dockerfile.api              # Environnement FastAPI
-├── requirements.txt            # Dépendances Python
-├── .env.example                # Variables d'environnement (à copier en .env)
-├── .gitignore
-├── README.md
-│
-├── scripts/
-│   ├── init_db.sql             # Création des tables PostgreSQL (auto au démarrage)
-│   ├── load_kaggle_creditcard.py  # Chargement dataset Credit Card Fraud
-│   ├── etl_clean_transform.py  # Pipeline ETL : nettoyage + feature engineering
-│   └── api/                    # Code FastAPI (Phase 3)
-│
-├── data/
-│   └── raw/                    # Datasets bruts (non versionnés)
-│       ├── creditcard.csv      # À télécharger sur Kaggle
-│       └── ieee_fraud/         # À télécharger sur Kaggle
-│
-├── dags/                       # DAGs Airflow (Phase 2 - suite)
-└── logs/                       # Logs de pipeline (non versionnés)
-```
+| Document | Fichier |
+|---|---|
+| Cahier des charges | [docs/livrables/CDC_Fil_Rouge_Cakposse.pdf](docs/livrables/CDC_Fil_Rouge_Cakposse.pdf) |
+| Phase 1 : Conception | [docs/livrables/Livrable_Phase1_Cakposse.pdf](docs/livrables/Livrable_Phase1_Cakposse.pdf) |
+| Phase 2 : Architecture de gestion de données | [docs/livrables/Livrable_Phase2_Cakposse.pdf](docs/livrables/Livrable_Phase2_Cakposse.pdf) |
+| Phase 3 : Déploiement | [docs/livrables/Livrable_Phase3_Cakposse.pdf](docs/livrables/Livrable_Phase3_Cakposse.pdf) |
+| Phase 4 : Pilotage | [docs/livrables/Livrable_Phase4_Cakposse.pdf](docs/livrables/Livrable_Phase4_Cakposse.pdf) |
 
----
-
-## Démarrage rapide
-
-### 1. Prérequis
-- Docker Desktop installé et démarré
-- Python 3.11+ (optionnel, pour exécuter les scripts en local)
-- Compte Kaggle pour télécharger les datasets
-
-### 2. Configuration
-```bash
-# Copie le fichier de variables d'environnement
-cp .env.example .env
-
-# Modifie les mots de passe si nécessaire (optionnel en local)
-```
-
-### 3. Démarrage des services
-```bash
-# Lance tous les services en arrière-plan
-docker-compose up -d
-
-# Vérifie que tout est démarré
-docker-compose ps
-
-# Logs en temps réel
-docker-compose logs -f
-```
-
-### 4. Téléchargement des datasets Kaggle
-```bash
-# Option A : via la CLI Kaggle (recommandé)
-pip install kaggle
-kaggle datasets download -d mlg-ulb/creditcardfraud -p data/raw/ --unzip
-kaggle competitions download -c ieee-fraud-detection -p data/raw/ --unzip
-
-# Option B : téléchargement manuel
-# https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud
-# → Télécharge creditcard.csv dans data/raw/
-```
-
-### 5. Chargement des données
-```bash
-# Exécute le script dans le container Python
-docker-compose exec python python scripts/load_kaggle_creditcard.py
-
-# Vérifie le chargement
-docker-compose exec postgres psql -U filrouge -d financial_anomalies \
-  -c "SELECT source, COUNT(*) FROM raw_transactions GROUP BY source;"
-```
-
-### 6. Pipeline ETL
-```bash
-docker-compose exec python python scripts/etl_clean_transform.py
-```
-
----
-
-## Accès aux services
-
-| Service | URL | Identifiants |
-|---|---|---|
-| PostgreSQL | localhost:5432 | filrouge / filrouge_pwd |
-| MongoDB | localhost:27017 | filrouge / filrouge_pwd |
-| FastAPI (Phase 3) | http://localhost:8000/docs | — |
-
----
-
-## Architecture des données
+## Architecture
 
 ```
 Sources
   ├── Kaggle Credit Card Fraud    ─┐
-  ├── Kaggle IEEE-CIS Fraud        ├─→ raw_transactions
-  └── Odoo (Symphonia) [Phase 2]  ─┘
-                                        ↓ ETL
-                                   clean_transactions
-                                        ↓ Modèles IA
-                                      predictions
+  ├── Kaggle IEEE-CIS Fraud        ├─> raw_transactions (PostgreSQL + TimescaleDB)
+  └── Odoo (Symphonia)            ─┘            │ ETL (pandas)
+                                                v
+                                        clean_transactions
+                                                │ modèles (Isolation Forest, XGBoost)
+                                                v
+                                           predictions ──> API FastAPI ──> Dashboard Streamlit
+MongoDB : journaux de pipeline, métadonnées des modèles, synchronisations Odoo
 ```
 
----
+Services Docker Compose : `postgres`, `mongodb`, `python` (ETL et entraînement), `odoo_scheduler` (synchronisation quotidienne d'Odoo à 02h00), `api` (FastAPI), `dashboard` (Streamlit, consomme uniquement l'API).
 
-## Planning des phases
+## Structure du dépôt
 
-| Phase | Statut | Description |
-|---|---|---|
-| Phase 1 — Conception | ✅ Terminée | CDC + Livrable Phase 1 |
-| Phase 2 — Architecture | 🔄 En cours | ETL + modèles IA |
-| Phase 3 — Déploiement | ⏳ À venir | API + Docker + CI/CD |
-| Phase 4 — Pilotage | ⏳ À venir | Gouvernance + KPIs |
+```
+├── docker-compose.yml        Orchestration des services
+├── Dockerfile.python         Image ETL, modèles, scheduler, dashboard
+├── Dockerfile.api            Image FastAPI
+├── requirements.txt
+├── .env.example              Variables d'environnement (à copier en .env)
+├── .github/workflows/ci.yml  Intégration continue (tests et build des images)
+├── docs/livrables/           CDC et livrables des phases 1 à 4 (PDF)
+├── models/                   Modèles entraînés et scalers (.joblib)
+├── scripts/
+│   ├── init_db.sql                  Schéma PostgreSQL (créé au démarrage)
+│   ├── load_kaggle_creditcard.py    Chargement du jeu Credit Card Fraud
+│   ├── load_kaggle_ieee.py          Chargement du jeu IEEE-CIS
+│   ├── collect_odoo.py              Collecte des factures Odoo
+│   ├── etl_clean_transform.py       Nettoyage et feature engineering
+│   ├── train_isolation_forest.py    Entraînement Isolation Forest
+│   ├── train_xgboost.py             Entraînement XGBoost
+│   ├── score_odoo.py                Scoring des factures Odoo
+│   ├── scheduler.py                 Synchronisation quotidienne
+│   ├── api/main.py                  API FastAPI
+│   └── dashboard.py                 Tableau de bord Streamlit
+└── tests/                    Tests pytest
+```
 
----
+## Démarrage rapide
 
-## Réglementation
+Prérequis : Docker Desktop, et un compte Kaggle pour les jeux de données.
 
-Ce projet respecte les exigences du RGPD, de la LCEN, de MiFID II et de Bâle III.
-Voir le Livrable Phase 1 pour le détail de la conformité réglementaire.
+```bash
+# 1. Configuration
+cp .env.example .env          # puis adapter les mots de passe et SECRET_KEY
+
+# 2. Démarrage
+docker-compose up -d
+docker-compose ps
+
+# 3. Jeux de données Kaggle (non versionnés, dans data/raw/)
+pip install kaggle
+kaggle datasets download -d mlg-ulb/creditcardfraud -p data/raw/ --unzip
+kaggle competitions download -c ieee-fraud-detection -p data/raw/ --unzip
+
+# 4. Chargement et ETL
+docker-compose exec python python scripts/load_kaggle_creditcard.py
+docker-compose exec python python scripts/load_kaggle_ieee.py
+docker-compose exec python python scripts/etl_clean_transform.py
+```
+
+Les modèles entraînés sont fournis dans `models/` : l'API fonctionne sans réentraînement. Pour réentraîner : `docker-compose exec python python scripts/train_isolation_forest.py` puis `train_xgboost.py`.
+
+La connexion à Odoo est facultative : sans les variables `ODOO_*`, le projet fonctionne avec les jeux Kaggle.
+
+## Accès aux services
+
+| Service | URL |
+|---|---|
+| API (documentation Swagger) | http://localhost:8000/docs |
+| Dashboard | http://localhost:8501 |
+| PostgreSQL | localhost:5432 |
+| MongoDB | localhost:27017 |
+
+Les valeurs par défaut du `docker-compose.yml` sont destinées au développement local. Elles doivent être remplacées via le fichier `.env` pour tout autre usage.
+
+## Tests
+
+```bash
+pip install -r requirements.txt
+pytest
+```
+
+Les tests d'intégration qui nécessitent PostgreSQL ne sont pas exécutés par la CI (GitHub Actions) : ils se lancent en local avec les services démarrés.
+
+## Sécurité et conformité
+
+- Authentification par jeton JWT, rôles de base de données séparés (lecture seule pour l'API, écriture pour l'ETL).
+- Identifiants Odoo pseudonymisés (hachage) avant stockage.
+- Secrets hors du dépôt (`.env` ignoré par Git).
+- Cadre réglementaire étudié : RGPD, LCEN, MiFID II, Bâle III (voir livrable Phase 1).
+
+## Limites et perspectives
+
+Écarts assumés entre la conception et la réalisation : voir le tableau d'écarts dans le dossier de soutenance. En résumé : orchestration par un scheduler Python plutôt que par Airflow, Autoencoder non entraîné, chiffrement TLS et migrations de schéma non mis en place, et tests d'intégration hors CI.
