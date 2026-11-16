@@ -104,13 +104,24 @@ pytest
 
 Les tests d'intégration qui nécessitent PostgreSQL ne sont pas exécutés par la CI (GitHub Actions) : ils se lancent en local avec les services démarrés.
 
+## Performance
+
+```bash
+python scripts/benchmark_api.py     # API démarrée ; résultats dans logs/benchmark_api.json
+```
+
+Le script mesure les temps de réponse (médiane, 95e centile, maximum) de chaque endpoint et les compare au seuil de 500 ms du cahier des charges.
+
 ## Sécurité et conformité
 
-- Authentification par jeton JWT, rôles de base de données séparés (lecture seule pour l'API, écriture pour l'ETL).
-- Identifiants Odoo pseudonymisés (hachage) avant stockage.
+- Authentification de l'API par jeton JWT (compte de service unique, durée de validité configurable).
+- Moindre privilège en base : l'API se connecte avec le rôle en lecture seule `api_reader`, l'ETL avec `etl_writer` (voir `scripts/init_db.sql`).
+- CORS restreint à l'adresse du dashboard ; en `API_ENV=production`, l'API refuse de démarrer avec les secrets par défaut.
+- Chaque requête à l'API est journalisée dans MongoDB (`api_requests` : route, code retour, durée, utilisateur), sans son contenu.
+- Données nominatives Odoo pseudonymisées en mémoire avant tout stockage (HMAC-SHA256 avec clé secrète `PSEUDO_SALT`).
 - Secrets hors du dépôt (`.env` ignoré par Git).
 - Cadre réglementaire étudié : RGPD, LCEN, MiFID II, Bâle III (voir livrable Phase 1).
 
 ## Limites et perspectives
 
-Écarts assumés entre la conception et la réalisation : voir le tableau d'écarts dans le dossier de soutenance. En résumé : orchestration par un scheduler Python plutôt que par Airflow, Autoencoder non entraîné, chiffrement TLS et migrations de schéma non mis en place, et tests d'intégration hors CI.
+Écarts assumés entre la conception et la réalisation : voir le tableau d'écarts dans le dossier de soutenance. En résumé : orchestration par un scheduler Python plutôt que par Airflow, Autoencoder non entraîné, API en compte de service unique, chiffrement TLS (HTTPS) et migrations de schéma non mis en place, rôle `etl_writer` défini mais l'ETL utilise encore l'utilisateur principal, et tests d'intégration hors CI.
