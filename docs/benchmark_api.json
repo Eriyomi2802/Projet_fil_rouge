@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-16T01:43:58",
+  "n": 50,
+  "seuil_ms": 500,
+  "resultats": {
+    "GET /health": {
+      "p50": 48.1,
+      "p95": 59.6,
+      "max": 61.8
+    },
+    "POST /predict/isolation-forest": {
+      "p50": 82.1,
+      "p95": 124.5,
+      "max": 152.0
+    },
+    "POST /predict/both": {
+      "p50": 86.0,
+      "p95": 143.8,
+      "max": 160.0
+    },
+    "GET /anomalies?limit=50": {
+      "p50": 16.0,
+      "p95": 24.9,
+      "max": 26.0
+    },
+    "GET /overdue": {
+      "p50": 15.7,
+      "p95": 24.7,
+      "max": 28.3
+    }
+  }
+}
