@@ -1,7 +1,7 @@
 -- ============================================================
 -- Initialisation de la base de données
 -- Projet Fil Rouge — Détection d'anomalies financières
--- Helene Cakposse — MSc Data Engineering ECE Paris 2026
+-- Hélène Cakposse — MSc Data Engineering ECE Paris 2026
 -- ============================================================
 -- Ce script est exécuté automatiquement au premier démarrage
 -- du container PostgreSQL.
@@ -20,7 +20,7 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN RAISE NOTICE 'Rôle api_reader déjà existant.';
 END $$;
 
--- Rôle écriture pour le pipeline ETL (Airflow)
+-- Rôle écriture pour le pipeline ETL (scheduler Python)
 DO $$ BEGIN
     CREATE ROLE etl_writer WITH LOGIN PASSWORD 'etl_writer_pwd';
 EXCEPTION WHEN duplicate_object THEN RAISE NOTICE 'Rôle etl_writer déjà existant.';
@@ -38,8 +38,8 @@ CREATE TABLE IF NOT EXISTS raw_transactions (
     transaction_date    TIMESTAMP,
     amount              DECIMAL(15, 2),
     transaction_type    VARCHAR(50),
-    sender_code         VARCHAR(100),   -- Anonymisé pour données Odoo
-    receiver_code       VARCHAR(100),   -- Anonymisé pour données Odoo
+    sender_code         VARCHAR(100),   -- Pseudonymisé pour données Odoo
+    receiver_code       VARCHAR(100),   -- Pseudonymisé pour données Odoo
     balance_before      DECIMAL(15, 2),
     balance_after       DECIMAL(15, 2),
     is_fraud            BOOLEAN,        -- NULL pour données Odoo sans label
@@ -100,6 +100,9 @@ CREATE INDEX IF NOT EXISTS idx_clean_raw_id ON clean_transactions(raw_id);
 CREATE INDEX IF NOT EXISTS idx_clean_date ON clean_transactions(transaction_date);
 CREATE INDEX IF NOT EXISTS idx_clean_fraud ON clean_transactions(is_fraud);
 CREATE INDEX IF NOT EXISTS idx_clean_quality ON clean_transactions(quality_flag);
+-- Index de performance (voir scripts/migrations/001_index_performance.sql)
+CREATE INDEX IF NOT EXISTS idx_clean_source ON clean_transactions(source);
+CREATE INDEX IF NOT EXISTS idx_clean_overdue ON clean_transactions(days_overdue DESC) WHERE source = 'odoo' AND is_overdue;
 
 GRANT INSERT, UPDATE ON clean_transactions TO etl_writer;
 GRANT USAGE, SELECT ON SEQUENCE clean_transactions_id_seq TO etl_writer;
@@ -124,6 +127,7 @@ CREATE TABLE IF NOT EXISTS predictions (
 CREATE INDEX IF NOT EXISTS idx_pred_transaction ON predictions(transaction_id);
 CREATE INDEX IF NOT EXISTS idx_pred_model ON predictions(model_name);
 CREATE INDEX IF NOT EXISTS idx_pred_result ON predictions(prediction);
+CREATE INDEX IF NOT EXISTS idx_pred_anomalies ON predictions(confidence DESC) WHERE prediction;
 
 GRANT INSERT ON predictions TO etl_writer;
 GRANT USAGE, SELECT ON SEQUENCE predictions_id_seq TO etl_writer;
