@@ -38,9 +38,9 @@ jobs:
 
       - name: Tests unitaires (sans base de données)
         # Les tests marqués "integration" ont besoin d'un vrai PostgreSQL
-        # peuplé par le pipeline ETL — hors périmètre de cette CI, ils
-        # restent réservés à une exécution locale (voir tests/README ou
-        # pytest.ini). Ceux-ci (46 tests) n'ont besoin de rien d'autre
+        # peuplé par le pipeline ETL : hors périmètre de cette CI, ils
+        # restent réservés à une exécution locale (voir pytest.ini).
+        # Les 62 tests exécutés ici n'ont besoin de rien d'autre
         # que les artefacts modèles déjà versionnés dans models/.
         run: pytest -m "not integration" -v
 
@@ -52,6 +52,14 @@ jobs:
     steps:
       - name: Récupération du code
         uses: actions/checkout@v4
+
+      - name: Libération d'espace disque sur le runner
+        # Les images embarquent TensorFlow, SHAP et Streamlit : sans ce
+        # nettoyage, le runner manque de place pendant le build.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
 
       - name: Construction de toutes les images du docker-compose
         run: docker compose build
