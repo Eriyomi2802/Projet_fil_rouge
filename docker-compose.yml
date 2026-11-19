@@ -180,6 +180,8 @@ services:
       - ./scripts:/app/scripts
       - ./models:/app/models
       - ./.env:/app/.env
+      - ./tests:/app/tests
+      - ./pytest.ini:/app/pytest.ini
     depends_on:
       postgres:
         condition: service_healthy
