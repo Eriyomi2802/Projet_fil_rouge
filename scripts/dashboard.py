@@ -532,20 +532,23 @@ with tab_overdue:
         with col2:
             stat_block("RETARD LE PLUS CRITIQUE", f"{df['days_overdue'].max()} jours", RED)
         with col3:
-            stat_block("MONTANT TOTAL CONCERNÉ", f"{df['amount'].sum():,.0f} €", MUTED)
+            total = f"{df['amount'].sum():,.0f}".replace(",", "\u00a0")
+            stat_block("MONTANT TOTAL CONCERNÉ", f"{total}\u00a0€", MUTED)
 
         st.write("")
         df_sorted = df.sort_values("days_overdue", ascending=True)
         fig = go.Figure(go.Bar(
-            x=df_sorted["days_overdue"], y=df_sorted["transaction_id"].astype(str),
+            x=df_sorted["days_overdue"],
+            y="Facture " + df_sorted["transaction_id"].astype(str),
             orientation="h",
             marker=dict(color=[RED if d >= 200 else GOLD for d in df_sorted["days_overdue"]]),
         ))
         fig.update_layout(
             title="Jours de retard par facture",
             xaxis_title="Jours de retard", yaxis_title="Facture",
-            height=350,
+            height=400,
         )
+        fig.update_yaxes(type="category")
         st.plotly_chart(themed_chart(fig), use_container_width=True)
 
         st.dataframe(df, use_container_width=True, hide_index=True)
